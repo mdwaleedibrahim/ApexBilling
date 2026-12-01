@@ -1,4 +1,4 @@
-// components/billing/MemorySlotBar.tsx — 5-slot draft cart switcher & auto-saver
+﻿// components/billing/MemorySlotBar.tsx — 5-slot draft cart switcher & auto-saver
 import { useEffect } from 'react'
 import { useBillingStore } from '../../store/useBillingStore'
 import { useSlotStore } from '../../store/useSlotStore'

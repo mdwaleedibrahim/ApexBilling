@@ -1,4 +1,4 @@
-// components/dashboard/CustomerBreakdownModal.tsx
+﻿// components/dashboard/CustomerBreakdownModal.tsx
 import { useEffect, useState } from 'react'
 import { X, Users } from 'lucide-react'
 import { api } from '../../utils/api'

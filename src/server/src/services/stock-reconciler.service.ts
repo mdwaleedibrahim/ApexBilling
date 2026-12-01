@@ -15,7 +15,7 @@ export function reconcileStockOnEdit(
 
     for (const old of oldItems) {
       if (!old.product_id) continue
-      db.prepare(`UPDATE products SET stock_qty = stock_qty + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      db.prepare(`UPDATE products SET stock_qty = ROUND(stock_qty + ?, 3), updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(old.quantity, old.product_id)
     }
 
@@ -24,7 +24,7 @@ export function reconcileStockOnEdit(
       const product = db.prepare(`SELECT stock_qty, name FROM products WHERE id = ?`)
         .get(item.productId) as { stock_qty: number; name: string } | undefined
       if (!product) continue
-      db.prepare(`UPDATE products SET stock_qty = stock_qty - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      db.prepare(`UPDATE products SET stock_qty = ROUND(stock_qty - ?, 3), updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(item.quantity, item.productId)
     }
   })
@@ -40,7 +40,7 @@ export function deductStockForNewInvoice(
       const product = db.prepare(`SELECT stock_qty, name FROM products WHERE id = ?`)
         .get(item.productId) as { stock_qty: number; name: string } | undefined
       if (!product) continue
-      db.prepare(`UPDATE products SET stock_qty = stock_qty - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      db.prepare(`UPDATE products SET stock_qty = ROUND(stock_qty - ?, 3), updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(item.quantity, item.productId)
     }
   })
@@ -53,7 +53,7 @@ export function restoreStockOnCancel(documentId: string): void {
       .all(documentId) as Array<{ product_id: string; quantity: number }>
     for (const item of items) {
       if (!item.product_id) continue
-      db.prepare(`UPDATE products SET stock_qty = stock_qty + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      db.prepare(`UPDATE products SET stock_qty = ROUND(stock_qty + ?, 3), updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(item.quantity, item.product_id)
     }
   })

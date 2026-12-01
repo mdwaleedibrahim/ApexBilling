@@ -207,7 +207,8 @@ ApexBill provides native Windows executables compiled with custom brand icons an
 ### Option B: Developer Setup (From Source)
 
 #### Prerequisites
-- **Node.js 20+** or **Node.js 22+** (supports built-in `node:sqlite`)
+- **Node.js 22.5 or newer** (needed for the built-in `node:sqlite`; Node 20 is not supported)
+- By default ApexBill is reachable from this computer only. To open it from other devices on your network, set the environment variable `APEXBILL_HOST=0.0.0.0` before starting the server (there is no login, so only do this on a trusted network).
 - **npm** or **pnpm** / **yarn**
 
 #### 1. Clone & Install Dependencies
@@ -279,10 +280,31 @@ ApexBill includes built-in mitigations:
      ```powershell
      Unblock-File -Path .\ApexBill-v2.20.0-Standalone.exe
      ```
-3. **1-Click Certificate Trust**: In the release folder, right-click `Trust-Certificate.bat` and choose **Run as administrator** to import the ApexBill code-signing certificate into your machine's *Trusted Root* and *Trusted Publishers* stores.
+3. **1-Click Certificate Trust**: In the release folder, right-click `Trust-Certificate.bat` and choose **Run as administrator** to import the ApexBill code-signing certificate into your machine's *Trusted Publishers* store only (it is deliberately not added to Trusted Root).
 4. **Smart App Control Toggle**: If SAC is strictly set to "On" mode, you can check its status or toggle it in *Windows Settings → Privacy & security → Windows Security → App & browser control → Smart App Control settings*.
 
 ---
+
+## 🔐 App PIN & Forgot-PIN Unlock
+
+**Users:** Settings → Admin → *App PIN* lets you set, change or remove a 4-digit PIN. While a PIN is set, ApexBill asks for it on start
+(and after the 🔒 Lock button). The server enforces it on every API call, and five wrong tries trigger a growing wait (30 s up to 5 min).
+
+**Forgot the PIN?** On the lock screen choose *Forgot PIN?*, copy the **Device ID** and send it to the developer. Upload the `.apexunlock`
+file you get back, then choose a new PIN (or continue without one).
+
+**Developer** (private key stays with you, never commit or share it):
+
+```bash
+node scripts/unlock-cipher.mjs keygen --out ~/apexbill-keys          # once; paste the printed public key into
+                                                                     # src/server/src/services/unlockPublicKey.ts and rebuild
+node scripts/unlock-cipher.mjs generate --device 1A2B-3C4D-5E6F-7A8B \
+     --key ~/apexbill-keys/unlock-private.pem --days 3               # writes unlock-1A2B-<date>.apexunlock
+node scripts/unlock-cipher.mjs inspect unlock-1A2B-2026-12-01.apexunlock
+```
+
+The app only contains the public key, so it can verify but never create unlock files. Each file is signed (Ed25519), bound to one
+installation's Device ID, expires, and works once.
 
 ## 📑 CSV Bulk Inventory Import Format
 
@@ -373,7 +395,6 @@ ApexBill/
 │   ├── release.ps1             # 1-click release packager shortcut
 │   ├── package-release.ps1     # 1-click portable & standalone .exe release builder
 │   ├── seed-sample-data.js     # Demo & sample data seeder
-│   ├── start-service.vbs       # Silent background service launcher
 │   ├── bump-version.js         # Automated changelog & versioning
 │   ├── capture-screenshots.js  # Screenshot generator
 │   └── stop-server.js          # Process termination helper

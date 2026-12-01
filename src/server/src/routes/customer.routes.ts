@@ -73,16 +73,16 @@ export async function customerRoutes(app: FastifyInstance) {
   // GET /api/customers
   app.get('/api/customers', (_req, reply) => {
     const db = getDb();
+    // One grouped pass over unpaid invoices instead of a correlated subquery per customer
     const rows = db.prepare(`
-      SELECT c.*,
-        COALESCE((
-          SELECT SUM(d.grand_total - d.paid_amount)
-          FROM documents d
-          WHERE d.customer_phone = c.phone
-            AND d.doc_type = 'INVOICE'
-            AND d.payment_status IN ('UNPAID', 'PARTIAL')
-        ), 0) AS outstanding_balance
+      SELECT c.*, COALESCE(o.bal, 0) AS outstanding_balance
       FROM customers c
+      LEFT JOIN (
+        SELECT customer_phone, SUM(grand_total - paid_amount) AS bal
+        FROM documents
+        WHERE doc_type = 'INVOICE' AND payment_status IN ('UNPAID', 'PARTIAL')
+        GROUP BY customer_phone
+      ) o ON o.customer_phone = c.phone
       ORDER BY c.name COLLATE NOCASE
     `).all();
     return reply.send(rows);
@@ -151,7 +151,19 @@ export async function customerRoutes(app: FastifyInstance) {
 
   // DELETE /api/customers/:phone
   app.delete<{ Params: { phone: string } }>('/api/customers/:phone', (req, reply) => {
-    getDb().prepare(`DELETE FROM customers WHERE phone = ?`).run(req.params.phone);
+    const db = getDb();
+    if (!db.prepare(`SELECT 1 FROM customers WHERE phone = ?`).get(req.params.phone)) {
+      return reply.status(404).send({ error: 'Customer not found' });
+    }
+    // Deleting would detach the customer from their bills, hiding money they still owe
+    const owing = db.prepare(`
+      SELECT COUNT(*) AS c, COALESCE(SUM(grand_total - paid_amount), 0) AS bal FROM documents
+      WHERE customer_phone = ? AND doc_type = 'INVOICE' AND payment_status IN ('UNPAID','PARTIAL')
+    `).get(req.params.phone) as any;
+    if (owing?.c > 0) {
+      return reply.status(409).send({ error: `This customer has ${owing.c} unpaid bill(s) (₹${Number(owing.bal).toFixed(2)} due). Settle or cancel them before deleting the customer.` });
+    }
+    db.prepare(`DELETE FROM customers WHERE phone = ?`).run(req.params.phone);
     return reply.send({ success: true });
   });
 

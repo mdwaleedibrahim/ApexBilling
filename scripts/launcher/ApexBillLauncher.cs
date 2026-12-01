@@ -273,6 +273,30 @@ namespace ApexBill.Launcher
             return null;
         }
 
+        /// <summary>ApexBill uses the built-in node:sqlite module, which needs Node.js 22.5 or newer.</summary>
+        private static bool UsableNode(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+                ProcessStartInfo psi = new ProcessStartInfo(path, "--version");
+                psi.RedirectStandardOutput = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string v = p.StandardOutput.ReadToEnd().Trim();   // e.g. v22.14.0
+                    p.WaitForExit(5000);
+                    if (v.StartsWith("v")) v = v.Substring(1);
+                    string[] parts = v.Split('.');
+                    int major, minor;
+                    if (parts.Length < 2 || !int.TryParse(parts[0], out major) || !int.TryParse(parts[1], out minor)) return false;
+                    return major > 22 || (major == 22 && minor >= 5);
+                }
+            }
+            catch { return false; }
+        }
+
         private static string ResolveNodeExe(string baseDir)
         {
             // 1. Check remembered installation path
@@ -281,7 +305,7 @@ namespace ApexBill.Launcher
                 try
                 {
                     string saved = File.ReadAllText(NodeConfigPath).Trim();
-                    if (!string.IsNullOrEmpty(saved) && File.Exists(saved))
+                    if (!string.IsNullOrEmpty(saved) && UsableNode(saved))
                     {
                         return saved;
                     }
@@ -291,7 +315,7 @@ namespace ApexBill.Launcher
 
             // 2. Check local AppData runtime folder
             string localRuntime = Path.Combine(LocalRuntimeDir, "node.exe");
-            if (File.Exists(localRuntime))
+            if (UsableNode(localRuntime))
             {
                 SaveRememberedNodePath(localRuntime);
                 return localRuntime;
@@ -299,14 +323,14 @@ namespace ApexBill.Launcher
 
             // 3. Check portable runtime folder in current or parent directory
             string portableNode = Path.Combine(baseDir, @"runtime\node.exe");
-            if (File.Exists(portableNode))
+            if (UsableNode(portableNode))
             {
                 SaveRememberedNodePath(portableNode);
                 return portableNode;
             }
 
             string parentNode = Path.Combine(baseDir, @"..\runtime\node.exe");
-            if (File.Exists(parentNode))
+            if (UsableNode(parentNode))
             {
                 string fullParent = Path.GetFullPath(parentNode);
                 SaveRememberedNodePath(fullParent);
@@ -315,21 +339,21 @@ namespace ApexBill.Launcher
 
             // 4. Check standard Program Files & local programs installations
             string pfNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"nodejs\node.exe");
-            if (File.Exists(pfNode))
+            if (UsableNode(pfNode))
             {
                 SaveRememberedNodePath(pfNode);
                 return pfNode;
             }
 
             string pfX86Node = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"nodejs\node.exe");
-            if (File.Exists(pfX86Node))
+            if (UsableNode(pfX86Node))
             {
                 SaveRememberedNodePath(pfX86Node);
                 return pfX86Node;
             }
 
             string userProgramsNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\nodejs\node.exe");
-            if (File.Exists(userProgramsNode))
+            if (UsableNode(userProgramsNode))
             {
                 SaveRememberedNodePath(userProgramsNode);
                 return userProgramsNode;
@@ -337,7 +361,7 @@ namespace ApexBill.Launcher
 
             // 5. Search in system PATH
             string pathNode = FindInPath("node.exe");
-            if (!string.IsNullOrEmpty(pathNode) && File.Exists(pathNode))
+            if (!string.IsNullOrEmpty(pathNode) && UsableNode(pathNode))
             {
                 SaveRememberedNodePath(pathNode);
                 return pathNode;
@@ -528,14 +552,41 @@ namespace ApexBill.Launcher
 
         private static void StopExistingServer()
         {
+            StopServerOnPort(PORT);
+        }
+
+        /// <summary>Stops only the node process that is listening on the ApexBill port (never other node apps).</summary>
+        private static void StopServerOnPort(int port)
+        {
             try
             {
-                foreach (Process proc in Process.GetProcessesByName("node"))
+                ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano -p tcp");
+                psi.RedirectStandardOutput = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                string output;
+                using (Process p = Process.Start(psi))
                 {
+                    output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(3000);
+                }
+                foreach (string line in output.Split('\n'))
+                {
+                    string t = line.Trim();
+                    if (t.IndexOf(":" + port + " ", StringComparison.Ordinal) < 0 || t.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    string[] parts = t.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    int pid;
+                    if (parts.Length < 5 || !int.TryParse(parts[parts.Length - 1], out pid) || pid <= 4) continue;
                     try
                     {
-                        proc.Kill();
-                        proc.WaitForExit(1000);
+                        using (Process proc = Process.GetProcessById(pid))
+                        {
+                            if (proc.ProcessName.Equals("node", StringComparison.OrdinalIgnoreCase))
+                            {
+                                proc.Kill();
+                                proc.WaitForExit(2000);
+                            }
+                        }
                     }
                     catch { }
                 }

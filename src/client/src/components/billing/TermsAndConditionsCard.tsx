@@ -1,4 +1,4 @@
-// components/billing/TermsAndConditionsCard.tsx — Select, edit, and persist Terms & Conditions
+﻿// components/billing/TermsAndConditionsCard.tsx — Select, edit, and persist Terms & Conditions
 import { useState, useEffect } from 'react'
 import { FileText, Edit3, Plus, Trash2, Save, X } from 'lucide-react'
 import { useBillingStore } from '../../store/useBillingStore'

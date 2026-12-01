@@ -20,6 +20,11 @@ interface DataState {
   products: any[]
   customers: any[]
   slots: any[]
+  documents: any[] | null          // default Records list (no filters)
+  defaultProfile: any | null       // { profile, upiAccounts } used by print/PDF rendering
+  dashboardMetrics: any | null     // ALL sellers
+  topProducts: any[] | null        // ALL sellers, month
+  systemInfo: any | null
   nextInvoiceNumber: string | null
   nextQuotationNumber: string | null
   isPreloaded: boolean
@@ -45,6 +50,11 @@ export const useDataStore = create<DataState>((set, get) => ({
   products: getCachedJson<any[]>('apexbill_cached_inventory', []),
   customers: getCachedJson<any[]>('apexbill_cached_customers', []),
   slots: getCachedJson<any[]>('apexbill_cached_slots', []),
+  documents: null,
+  defaultProfile: null,
+  dashboardMetrics: null,
+  topProducts: null,
+  systemInfo: null,
   nextInvoiceNumber: localStorage.getItem('apexbill_cached_next_invoice') || null,
   nextQuotationNumber: localStorage.getItem('apexbill_cached_next_quotation') || null,
   isPreloaded: false,
@@ -178,8 +188,12 @@ export const useDataStore = create<DataState>((set, get) => ({
           }
         }).catch(() => {}),
 
-        // 6. Pre-warm dashboard metrics
-        api.dashboard.metrics('ALL').catch(() => {}),
+        // 6. Dashboard (metrics + top products), default Records list, print profile, system info
+        api.dashboard.metrics('ALL').then(m => set({ dashboardMetrics: m })).catch(() => {}),
+        api.dashboard.topProducts('month', 'ALL').then(t => set({ topProducts: t || [] })).catch(() => {}),
+        api.documents.list().then(d => set({ documents: d || [] })).catch(() => {}),
+        api.settings.getProfile().then(p => set({ defaultProfile: p || null })).catch(() => {}),
+        api.admin.getSystemInfo().then(i => set({ systemInfo: i })).catch(() => {}),
       ])
 
       set({ isPreloaded: true, isPreloading: false })

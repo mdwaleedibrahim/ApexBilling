@@ -44,20 +44,8 @@ namespace ApexBill.Standalone
                 {
                     if (Directory.Exists(installDir))
                     {
-                        try
-                        {
-                            // Gracefully stop existing background node processes
-                            foreach (Process proc in Process.GetProcessesByName("node"))
-                            {
-                                try
-                                {
-                                    proc.Kill();
-                                    proc.WaitForExit(1000);
-                                }
-                                catch { }
-                            }
-                        }
-                        catch { }
+                        // Stop only the ApexBill server (the node process listening on its port)
+                        StopServerOnPort(54321);
                     }
 
                     Directory.CreateDirectory(installDir);
@@ -224,6 +212,45 @@ namespace ApexBill.Standalone
                     shortcut.Description = "ApexBill Modern Billing & POS System";
                     shortcut.IconLocation = targetExe + ",0";
                     shortcut.Save();
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Stops only the node process that is listening on the ApexBill port (never other node apps).</summary>
+        private static void StopServerOnPort(int port)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano -p tcp");
+                psi.RedirectStandardOutput = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                string output;
+                using (Process p = Process.Start(psi))
+                {
+                    output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(3000);
+                }
+                foreach (string line in output.Split('\n'))
+                {
+                    string t = line.Trim();
+                    if (t.IndexOf(":" + port + " ", StringComparison.Ordinal) < 0 || t.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    string[] parts = t.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    int pid;
+                    if (parts.Length < 5 || !int.TryParse(parts[parts.Length - 1], out pid) || pid <= 4) continue;
+                    try
+                    {
+                        using (Process proc = Process.GetProcessById(pid))
+                        {
+                            if (proc.ProcessName.Equals("node", StringComparison.OrdinalIgnoreCase))
+                            {
+                                proc.Kill();
+                                proc.WaitForExit(2000);
+                            }
+                        }
+                    }
+                    catch { }
                 }
             }
             catch { }

@@ -7,7 +7,8 @@ import { useDialogStore } from '../../store/useDialogStore'
 import { useDataStore } from '../../store/useDataStore'
 import A4InvoiceTemplate from '../print/A4InvoiceTemplate'
 import InvoicePreviewModal from '../print/InvoicePreviewModal'
-import { checkFitsInA5, setPrintPageSize } from '../../utils/printHelper'
+import { setPrintPageSize } from '../../utils/printHelper'
+import { measureFitsInA5 } from '../../utils/measureFit'
 import { WhatsAppIcon, shareInvoiceViaWhatsApp, sendPaymentReminderViaWhatsApp } from '../../utils/whatsappHelper'
 
 interface Props { onEdit: (doc: any) => void }
@@ -18,7 +19,7 @@ const STATUS_BADGE: Record<string, string> = {
 }
 
 export default function RecordsHistoryTab({ onEdit }: Props) {
-  const [docs, setDocs] = useState<any[]>([])
+  const [docs, setDocs] = useState<any[]>(() => useDataStore.getState().documents || [])
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
@@ -28,7 +29,11 @@ export default function RecordsHistoryTab({ onEdit }: Props) {
   const [loading, setLoading] = useState(false)
   const [viewDoc, setViewDoc] = useState<any>(null)
   const [sharingDoc, setSharingDoc] = useState<any>(null)
-  const [profile, setProfile] = useState<any>(null)
+  const [sharingA5, setSharingA5] = useState(false)   // measured paper size of the hidden share render
+  const [profile, setProfile] = useState<any>(() => {
+    const p = useDataStore.getState().defaultProfile
+    return p?.profile ? { ...p.profile, upiAccounts: p.upiAccounts || [] } : null
+  })
   const [sharingQrMode, setSharingQrMode] = useState<'default' | 'balance'>('default')
   const hiddenPdfRef = useRef<HTMLDivElement>(null)
   const viewModalPdfRef = useRef<HTMLDivElement>(null)
@@ -102,7 +107,7 @@ export default function RecordsHistoryTab({ onEdit }: Props) {
 
   const handlePrint = async (doc: any) => {
     const full = (doc.items && doc.items.length) ? doc : await api.documents.get(doc.id)
-    setPrintPageSize(checkFitsInA5(full) ? 'A5' : 'A4')
+    setPrintPageSize((await measureFitsInA5(full, profile)) ? 'A5' : 'A4')
     setViewDoc(full)
     setTimeout(() => window.print(), 300)
   }
@@ -118,6 +123,7 @@ export default function RecordsHistoryTab({ onEdit }: Props) {
         profile,
         async () => {
           const fullDoc = (doc.items && doc.items.length) ? doc : await api.documents.get(doc.id)
+          setSharingA5(await measureFitsInA5(fullDoc, profile))
           setSharingDoc(fullDoc)
           await new Promise(r => setTimeout(r, 120))
           return hiddenPdfRef.current
@@ -144,6 +150,7 @@ export default function RecordsHistoryTab({ onEdit }: Props) {
         profile,
         async () => {
           const fullDoc = (doc.items && doc.items.length) ? doc : await api.documents.get(doc.id)
+          setSharingA5(await measureFitsInA5(fullDoc, profile))
           setSharingDoc(fullDoc)
           await new Promise(r => setTimeout(r, 120))
           return hiddenPdfRef.current
@@ -392,9 +399,9 @@ export default function RecordsHistoryTab({ onEdit }: Props) {
 
       {/* Hidden target for generating PDF when sharing directly from table row */}
       {sharingDoc && (
-        <div style={{ position: 'fixed', left: '-9999px', top: 0, width: checkFitsInA5(sharingDoc) ? '148mm' : '210mm', opacity: 0, pointerEvents: 'none' }}>
+        <div style={{ position: 'fixed', left: '-9999px', top: 0, width: sharingA5 ? '148mm' : '210mm', opacity: 0, pointerEvents: 'none' }}>
           <div ref={hiddenPdfRef}>
-            <A4InvoiceTemplate doc={sharingDoc} profile={profile} qrMode={sharingQrMode} />
+            <A4InvoiceTemplate doc={sharingDoc} profile={profile} qrMode={sharingQrMode} pageSize={sharingA5 ? 'A5' : 'A4'} />
           </div>
         </div>
       )}

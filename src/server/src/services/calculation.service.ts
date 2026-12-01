@@ -131,6 +131,9 @@ export function calculateInvoiceTotals(
   sgstTotal = round2(sgstTotal);
 
   const rawGrandTotal = round2(Math.max(0, grossSubtotal - totalDiscountAmount));
+  // Per-line rounding can leave taxable + CGST + SGST a few paise away from the bill total.
+  // Absorb that residual in the taxable value so the printed tax summary always adds up exactly.
+  taxableAmount = round2(rawGrandTotal - cgstTotal - sgstTotal);
   const roundedGrandTotal = Math.round(rawGrandTotal);
   const roundOff = round2(roundedGrandTotal - rawGrandTotal);
   const grandTotal = roundedGrandTotal;

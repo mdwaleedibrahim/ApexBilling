@@ -38,3 +38,7 @@ Thumbs.db
 # Vite
 .vite/
 ApexBill.exe
+
+# Developer-only unlock keys / generated unlock files
+unlock-private.pem
+*.apexunlock

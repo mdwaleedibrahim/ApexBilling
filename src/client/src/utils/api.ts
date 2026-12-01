@@ -2,6 +2,11 @@
 
 const BASE = '/api'
 
+/** The server answers 401 LOCKED when a PIN is set and this session has not logged in (or was ended). */
+function notifyIfLocked(status: number, body: any) {
+  if (status === 401 && body?.code === 'LOCKED') window.dispatchEvent(new Event('apexbill-locked'))
+}
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Fast single-attempt fetch — for all read (GET) requests */
@@ -24,6 +29,7 @@ async function req<T>(url: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
+    notifyIfLocked(res.status, err)
     throw new Error(err.message || err.error || `HTTP ${res.status}`)
   }
   return res.json()
@@ -56,6 +62,7 @@ async function reqMutate<T>(url: string, options?: RequestInit, retries = 3): Pr
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }))
+      notifyIfLocked(res.status, err)
       throw new Error(err.message || err.error || `HTTP ${res.status}`)
     }
     return res.json()
@@ -114,6 +121,12 @@ export const api = {
       req<any>(`/documents/${id}/status`, { method: 'PATCH', body: JSON.stringify({ payment_status, payment_mode, paid_amount, partial_payment_mode }) }),
     recordReminder: (id: string) =>
       req<{ success: boolean; reminder_count: number; doc?: any }>(`/documents/${id}/reminder`, { method: 'POST' }),
+  },
+
+  // ── WhatsApp Desktop automation (Windows) ─────────────────────────────────
+  whatsapp: {
+    send: (body: { phone: string; text: string; files: { name: string; dataBase64: string }[] }) =>
+      req<{ status: string; message: string }>('/whatsapp/send', { method: 'POST', body: JSON.stringify(body) }),
   },
 
   // ── Customers ─────────────────────────────────────────────────────────────
@@ -181,10 +194,20 @@ export const api = {
   },
 
   // ── Admin & Maintenance ───────────────────────────────────────────────────
+  auth: {
+    status: () => req<{ pinSet: boolean; authenticated: boolean; deviceId: string | null }>('/auth/status'),
+    login: (pin: string) => req<any>('/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
+    logout: () => req<any>('/auth/logout', { method: 'POST', body: JSON.stringify({}) }),
+    setPin: (newPin: string, currentPin?: string) => req<any>('/auth/pin', { method: 'POST', body: JSON.stringify({ newPin, currentPin }) }),
+    removePin: (currentPin: string) => req<any>('/auth/pin/remove', { method: 'POST', body: JSON.stringify({ currentPin }) }),
+    unlock: (cipher: string) => req<any>('/auth/unlock', { method: 'POST', body: JSON.stringify({ cipher }) }),
+  },
+
   admin: {
     getSystemInfo: () => req<any>('/admin/system-info'),
     exportBackup: () => req<any>('/admin/backup/export'),
-    restoreBackup: (payload: any) => req<any>('/admin/backup/restore', { method: 'POST', body: JSON.stringify(payload) }),
-    createSnapshot: () => req<any>('/admin/backup/snapshot'),
+    restoreBackup: (payload: any) => req<any>('/admin/backup/restore', { method: 'POST', body: JSON.stringify({ ...payload, confirm: true }) }),
+    createSnapshot: () => req<any>('/admin/backup/snapshot', { method: 'POST', body: JSON.stringify({}) }),
+    trimBackups: (olderThanMonths: number) => req<any>('/admin/backup/trim', { method: 'POST', body: JSON.stringify({ olderThanMonths }) }),
   },
 }

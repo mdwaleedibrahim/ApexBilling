@@ -4,7 +4,7 @@ echo ========================================================
 echo   ApexBill - Trust Code Signing Certificate
 echo ========================================================
 echo.
-echo Installing ApexBill certificate to Trusted Root and Trusted Publishers...
+echo Installing ApexBill certificate to Trusted Publishers only...
 echo Note: This requires Administrator privileges.
 echo.
 cd /d "%~dp0"
@@ -14,13 +14,12 @@ if not exist "ApexBill-CodeSigning.cer" (
     exit /b 1
 )
 
-certutil -addstore -f "Root" "ApexBill-CodeSigning.cer"
 certutil -addstore -f "TrustedPublisher" "ApexBill-CodeSigning.cer"
 
 echo.
 if %ERRORLEVEL% equ 0 (
-    echo [SUCCESS] ApexBill certificate has been installed into Trusted Root and Trusted Publishers!
-    echo Windows Smart App Control and SmartScreen will now recognize ApexBill binaries.
+    echo [SUCCESS] ApexBill certificate has been installed into Trusted Publishers.
+    echo Note: the certificate is intentionally NOT added to Trusted Root, so it cannot vouch for other software.
 ) else (
     echo [FAILED] Installation requires Administrator privileges.
     echo Please right-click this script and select "Run as administrator".

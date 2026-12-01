@@ -1,6 +1,7 @@
 /**
  * admin.routes.ts — Admin, System Maintenance, Data Persistence & Backup/Restore
  */
+import { localDateIso } from '../utils/dateHelper.js';
 import type { FastifyInstance } from 'fastify'
 import fs from 'fs'
 import path from 'path'
@@ -14,7 +15,127 @@ if (!fs.existsSync(BACKUP_DIR)) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true })
 }
 
+/**
+ * Consistent copy of the live database. A plain file copy misses committed data that still sits in the
+ * WAL file, so snapshots made that way can be silently out of date. VACUUM INTO writes a complete copy.
+ */
+export function snapshotDatabase(targetPath: string): void {
+  getDb().exec(`VACUUM INTO '${targetPath.replace(/'/g, "''")}'`)
+}
+
+const KEEP_AUTO_SNAPSHOTS = 14
+
+/** Daily automatic snapshot (taken at startup and then every 6 hours if none exists for today). */
+export function startAutoBackups(log: (m: string) => void = console.log): void {
+  const run = () => {
+    try {
+      const today = localDateIso()
+      const files = fs.readdirSync(BACKUP_DIR).filter(f => /^auto_\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort()
+      if (!files.includes(`auto_${today}.db`)) {
+        snapshotDatabase(path.join(BACKUP_DIR, `auto_${today}.db`))
+        log(`[ApexBill] Automatic backup created: auto_${today}.db`)
+      }
+      const all = fs.readdirSync(BACKUP_DIR).filter(f => /^auto_\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort()
+      for (const old of all.slice(0, Math.max(0, all.length - KEEP_AUTO_SNAPSHOTS))) {
+        try { fs.rmSync(path.join(BACKUP_DIR, old)) } catch {}
+      }
+    } catch (e: any) {
+      log(`[ApexBill] Automatic backup failed: ${e?.message || e}`)
+    }
+  }
+  run()
+  setInterval(run, 6 * 60 * 60 * 1000).unref()
+}
+
+type BackupKind = 'auto' | 'snapshot' | 'pre_restore' | 'pre_cleanup'
+function backupKind(name: string): BackupKind | null {
+  if (!name.endsWith('.db')) return null
+  if (name.startsWith('auto_')) return 'auto'
+  if (name.startsWith('snapshot_')) return 'snapshot'
+  if (name.startsWith('pre_restore_')) return 'pre_restore'
+  if (name.startsWith('pre_cleanup_')) return 'pre_cleanup'
+  return null
+}
+
+function listBackups() {
+  if (!fs.existsSync(BACKUP_DIR)) return []
+  const out: { name: string; kind: BackupKind; bytes: number; mtime: number }[] = []
+  for (const f of fs.readdirSync(BACKUP_DIR)) {
+    const kind = backupKind(f)
+    if (!kind) continue
+    try { const st = fs.statSync(path.join(BACKUP_DIR, f)); out.push({ name: f, kind, bytes: st.size, mtime: st.mtimeMs }) } catch {}
+  }
+  return out
+}
+
+function summarizeBackups() {
+  const all = listBackups()
+  const byKind: Record<string, number> = { auto: 0, snapshot: 0, pre_restore: 0, pre_cleanup: 0 }
+  for (const b of all) byKind[b.kind]++
+  const mb = (n: number) => Math.round((n / (1024 * 1024)) * 100) / 100
+  const day = 30 * 24 * 3600 * 1000
+  const olderThan = (months: number) => all.filter(b => b.mtime < Date.now() - months * day)
+  return {
+    total: all.length,
+    totalSizeMb: mb(all.reduce((a, b) => a + b.bytes, 0)),
+    byKind,
+    oldest: all.length ? new Date(Math.min(...all.map(b => b.mtime))).toISOString() : null,
+    olderThan: [1, 3, 6].map(m => ({ months: m, count: olderThan(m).length, sizeMb: mb(olderThan(m).reduce((a, b) => a + b.bytes, 0)) })),
+  }
+}
+
+/** One heavy admin action at a time, and a short cool-down so repeated calls cannot hammer the disk. */
+let adminBusy = false
+const lastRun: Record<string, number> = {}
+function guardAdmin(action: string, cooldownMs: number): string | null {
+  if (adminBusy) return 'Another maintenance task is running. Please wait a moment.'
+  const wait = (lastRun[action] || 0) + cooldownMs - Date.now()
+  if (wait > 0) return `Please wait ${Math.ceil(wait / 1000)} seconds before doing this again.`
+  return null
+}
+
+const ARRAY_KEYS = ['sellerProfiles', 'sellerBankAccounts', 'upiAccounts', 'products', 'customers', 'documents', 'documentItems', 'memorySlots'] as const
+
+/** Checks the backup file's structure BEFORE anything is deleted. */
+function validateBackupPayload(payload: any): string | null {
+  if (!payload || typeof payload !== 'object' || !payload.profile || typeof payload.profile !== 'object') return 'Invalid backup file format.'
+  for (const k of ARRAY_KEYS) {
+    if (payload[k] !== undefined && !Array.isArray(payload[k])) return `Invalid backup file: "${k}" must be a list.`
+  }
+  const ids = new Set<string>()
+  for (const d of payload.documents || []) {
+    if (!d || typeof d.id !== 'string' || !d.id || typeof d.doc_number !== 'string') return 'Invalid backup file: a bill is missing its id or number.'
+    if (ids.has(d.id)) return 'Invalid backup file: duplicate bill ids.'
+    ids.add(d.id)
+  }
+  for (const it of payload.documentItems || []) {
+    if (!it || typeof it.document_id !== 'string' || !ids.has(it.document_id)) return 'Invalid backup file: a bill line refers to a bill that is not in the file.'
+  }
+  const skus = new Set<string>()
+  for (const p of payload.products || []) {
+    if (!p || typeof p.sku !== 'string' || typeof p.name !== 'string') return 'Invalid backup file: a product is missing its SKU or name.'
+    if (skus.has(p.sku)) return 'Invalid backup file: duplicate product SKUs.'
+    skus.add(p.sku)
+  }
+  return null
+}
+
 export async function adminRoutes(app: FastifyInstance) {
+  // POST /api/admin/backup/trim — delete backup copies older than N months (the newest copy is always kept)
+  app.post<{ Body: { olderThanMonths?: number } }>('/api/admin/backup/trim', (req, reply) => {
+    const months = Number(req.body?.olderThanMonths)
+    if (![1, 3, 6].includes(months)) return reply.status(400).send({ error: 'olderThanMonths must be 1, 3 or 6' })
+    const all = listBackups().sort((a, b) => b.mtime - a.mtime)
+    const newest = all[0]?.name
+    const cutoff = Date.now() - months * 30 * 24 * 3600 * 1000
+    let deleted = 0, freedBytes = 0
+    for (const b of all) {
+      if (b.name === newest || b.mtime >= cutoff) continue
+      try { fs.rmSync(path.join(BACKUP_DIR, b.name)); deleted++; freedBytes += b.bytes } catch {}
+    }
+    return reply.send({ success: true, deleted, freedMb: Math.round((freedBytes / (1024 * 1024)) * 100) / 100 })
+  })
+
   // GET /api/admin/system-info
   app.get('/api/admin/system-info', (_req, reply) => {
     const db = getDb()
@@ -55,6 +176,7 @@ export async function adminRoutes(app: FastifyInstance) {
         upiAccounts: upiCount,
       },
       snapshots,
+      backupSummary: summarizeBackups(),
     })
   })
 
@@ -91,7 +213,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     reply
       .header('Content-Type', 'application/json')
-      .header('Content-Disposition', `attachment; filename="ApexBill_Full_Backup_${new Date().toISOString().slice(0, 10)}.json"`)
+      .header('Content-Disposition', `attachment; filename="ApexBill_Full_Backup_${localDateIso()}.json"`)
       .send(backupPayload)
   })
 
@@ -100,16 +222,20 @@ export async function adminRoutes(app: FastifyInstance) {
     const body = (req.body || {}) as any
     const payload = body.data || body
 
-    if (!payload || !payload.profile) {
-      return reply.status(400).send({ error: 'Invalid backup file format' })
-    }
+    if (body.confirm !== true) return reply.status(400).send({ error: 'Restore must be confirmed.' })
+    const invalid = validateBackupPayload(payload)
+    if (invalid) return reply.status(400).send({ error: invalid })
+    const blocked = guardAdmin('restore', 10_000)
+    if (blocked) return reply.status(429).send({ error: blocked })
 
     const db = getDb()
+    adminBusy = true
+    try {
 
     // 1. Create safety snapshot before restoring
     try {
       const emergencyBackup = path.join(BACKUP_DIR, `pre_restore_${Date.now()}.db`)
-      fs.copyFileSync(DB_PATH, emergencyBackup)
+      snapshotDatabase(emergencyBackup)
     } catch { }
 
     // 2. Perform transactional wipe & repopulate
@@ -272,17 +398,24 @@ export async function adminRoutes(app: FastifyInstance) {
         }
       }
     })
+    } finally {
+      adminBusy = false
+      lastRun['restore'] = Date.now()
+    }
 
     return reply.send({ success: true, message: 'System restored successfully!' })
   })
 
   // POST /api/admin/backup/snapshot — Create Instant Snapshot Copy
-  app.get('/api/admin/backup/snapshot', (_req, reply) => {
+  app.post('/api/admin/backup/snapshot', (_req, reply) => {
+    const blocked = guardAdmin('snapshot', 5_000)
+    if (blocked) return reply.status(429).send({ error: blocked })
+    lastRun['snapshot'] = Date.now()
     try {
       const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       const snapshotName = `snapshot_${nowStr}.db`
       const targetPath = path.join(BACKUP_DIR, snapshotName)
-      fs.copyFileSync(DB_PATH, targetPath)
+      snapshotDatabase(targetPath)
       return reply.send({ success: true, snapshot: snapshotName })
     } catch (err: any) {
       return reply.status(500).send({ error: err?.message || 'Failed to create snapshot' })
@@ -290,17 +423,24 @@ export async function adminRoutes(app: FastifyInstance) {
   })
 
   // POST /api/admin/cleanup — Wipe selected data (billing | inventory | all)
-  app.post<{ Body: { scope: string } }>('/api/admin/cleanup', (req, reply) => {
+  app.post<{ Body: { scope: string; confirm?: boolean } }>('/api/admin/cleanup', (req, reply) => {
     const db = getDb()
-    const { scope } = req.body || {}
+    const { scope, confirm } = (req.body || {}) as any
     if (!['billing', 'inventory', 'customers', 'all'].includes(scope)) {
       return reply.status(400).send({ error: 'scope must be: billing | inventory | customers | all' })
     }
+    if (confirm !== true) return reply.status(400).send({ error: 'Deleting data must be confirmed.' })
+    const blocked = guardAdmin('cleanup', 10_000)
+    if (blocked) return reply.status(429).send({ error: blocked })
+    lastRun['cleanup'] = Date.now()
+    // Wiping data is irreversible: always keep a safety copy first
+    try { snapshotDatabase(path.join(BACKUP_DIR, `pre_cleanup_${scope}_${Date.now()}.db`)) } catch {}
     db.exec('BEGIN')
     try {
       if (scope === 'billing' || scope === 'all') {
         db.prepare('DELETE FROM document_items').run()
         db.prepare('DELETE FROM documents').run()
+        db.prepare('UPDATE customers SET outstanding_balance = 0').run()
         db.prepare(`UPDATE pos_memory_slots SET slot_label = 'Slot ' || slot_id, cart_state = '{"items":[],"customer":null,"discountPct":0,"paymentMode":"CASH"}'`).run()
       }
       if (scope === 'inventory' || scope === 'all') {

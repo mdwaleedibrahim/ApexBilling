@@ -71,6 +71,12 @@ Copy-Item -Path (Join-Path $ROOT_DIR "src\server\src\db\schema.sql") -Destinatio
 
 # Copy production node_modules
 Copy-Item -Path (Join-Path $ROOT_DIR "src\server\node_modules") -Destination (Join-Path $BUNDLE_DIR "app\node_modules") -Recurse -Force
+# Drop build-time packages (typescript, tsx, @types) from the shipped copy; prune works offline
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+    Push-Location (Join-Path $BUNDLE_DIR "app")
+    try { npm prune --omit=dev --no-audit --no-fund 2>&1 | Out-Null } catch { Write-Warning "npm prune skipped: $_" }
+    Pop-Location
+}
 
 # 5. Create One-Click Windows Launchers (Native .exe, .vbs, .bat)
 Write-Host "Step 4: Building Native Windows .exe Launcher and Scripts..." -ForegroundColor Yellow
@@ -92,7 +98,7 @@ Copy-Item -Path (Join-Path $BUNDLE_DIR "ApexBill.exe") -Destination (Join-Path $
 $vbsContent = @'
 Set WshShell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
-strPath = WshShell.CurrentDirectory
+strPath = fso.GetParentFolderName(WScript.ScriptFullName)
 
 ' Check if ApexBill server is already listening on port 54321
 Dim bRunning
@@ -114,7 +120,7 @@ If bRunning Then
         "Click NO to switch to the running instance instead.", _
         vbYesNo + vbQuestion + vbDefaultButton2, "ApexBill - Already Running")
     If answer = vbYes Then
-        WshShell.Run "cmd /c taskkill /F /IM node.exe", 0, True
+        WshShell.Run "cmd /c for /f ""tokens=5"" %a in ('netstat -ano ^| findstr :54321 ^| findstr LISTENING') do taskkill /F /PID %a", 0, True
         WScript.Sleep 1000
     Else
         On Error Resume Next
@@ -135,7 +141,7 @@ If Not bRunning Then
     End If
 
     ' Run server silently
-    WshShell.Run """" & nodeExe & """ """ & strPath & "\app\dist\index.js""", 0, False
+    WshShell.Run """" & nodeExe & """ --experimental-sqlite """ & strPath & "\app\dist\index.js""", 0, False
     WScript.Sleep 1500
 End If
 
@@ -172,7 +178,7 @@ $cmdLines = @(
   ')',
   '',
   'echo  Starting ApexBill Server...',
-  'start "" /b "%NODE_CMD%" "%~dp0app\dist\index.js"',
+  'start "" /b "%NODE_CMD%" --experimental-sqlite "%~dp0app\dist\index.js"',
   'timeout /t 2 /nobreak >nul',
   '',
   ':open_browser',
@@ -224,7 +230,7 @@ if (Test-Path $changelogSrc) {
   Copy-Item -Path $changelogSrc -Destination (Join-Path $BUNDLE_DIR "CHANGELOG.txt") -Force
 }
 
-# Copy Certificate & Trust-Certificate scripts into bundle prior to ZIP compression
+# Copy Certificate & Trust-Certificate scripts into bundle prior to packaging
 $certExportPath = Join-Path $RELEASE_DIR "ApexBill-CodeSigning.cer"
 if (Test-Path "$ROOT_DIR\scripts\sign-binary.ps1") {
     & "$ROOT_DIR\scripts\sign-binary.ps1" -FilePath (Join-Path $BUNDLE_DIR "ApexBill.exe") -ExportCertPath $certExportPath
@@ -238,15 +244,13 @@ if (Test-Path $trustBatPath) {
     Copy-Item -Path $trustBatPath -Destination (Join-Path $RELEASE_DIR "Trust-Certificate.bat") -Force
 }
 
-# 6. Compress into Portable ZIP Archive
-Write-Host "Step 5: Creating Compressed ZIP Package..." -ForegroundColor Yellow
-$zipPath = Join-Path $RELEASE_DIR "$APP_NAME.zip"
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+# 6. Create Intermediate Bundle Archive for Standalone Executable (temporary, not saved in release directory)
+Write-Host "Step 5: Creating Temporary Bundle Archive for Standalone .exe..." -ForegroundColor Yellow
+$tempZipPath = Join-Path $env:TEMP "ApexBillBundle_$([Guid]::NewGuid().ToString('N')).zip"
+if (Test-Path $tempZipPath) { Remove-Item $tempZipPath -Force }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($BUNDLE_DIR, $zipPath)
-$zipSizeMb = [Math]::Round(((Get-Item $zipPath).Length / 1MB), 1)
-Write-Host "   Created ZIP: $zipPath ($zipSizeMb MB)" -ForegroundColor Green
+[System.IO.Compression.ZipFile]::CreateFromDirectory($BUNDLE_DIR, $tempZipPath)
 
 # 7. Build Standalone Single-File .exe Installer
 Write-Host "Step 6: Packaging Standalone Single-File .exe..." -ForegroundColor Yellow
@@ -259,6 +263,11 @@ $standaloneSrc = Join-Path $ROOT_DIR "scripts\launcher\ApexBillStandalone.cs"
 $manifestPath = Join-Path $ROOT_DIR "scripts\launcher\app.manifest"
 $standaloneExe = Join-Path $RELEASE_DIR "ApexBill-v$VERSION-Standalone.exe"
 $standaloneAlias = Join-Path $RELEASE_DIR "ApexBill-Standalone.exe"
+
+# The Standalone .exe is a release deliverable: stop the release rather than silently skipping it
+if (-not (Test-Path $CSC_PATH)) { throw "Standalone build failed: csc.exe (.NET Framework 4 compiler) not found. Looked for: $CSC_PATH" }
+if (-not (Test-Path $standaloneSrc)) { throw "Standalone build failed: source not found: $standaloneSrc" }
+if (-not (Test-Path $manifestPath)) { throw "Standalone build failed: manifest not found: $manifestPath" }
 
 $versionTxt = Join-Path $env:TEMP "ApexBillVersion_$([Guid]::NewGuid().ToString('N')).txt"
 Set-Content -Path $versionTxt -Value $VERSION -Encoding ASCII
@@ -283,7 +292,7 @@ if ((Test-Path $CSC_PATH) -and (Test-Path $standaloneSrc)) {
         "/target:winexe",
         "/optimize+",
         "/platform:anycpu",
-        "/resource:$zipPath,ApexBillBundle.zip",
+        "/resource:$tempZipPath,ApexBillBundle.zip",
         "/resource:$versionTxt,BundleVersion.txt",
         "/out:$standaloneExe",
         "/win32icon:$iconPath",
@@ -314,12 +323,16 @@ if ((Test-Path $CSC_PATH) -and (Test-Path $standaloneSrc)) {
             $exeSizeMb = [Math]::Round(((Get-Item $standaloneExe).Length / 1MB), 1)
             Write-Host "   Created Standalone Executable: $standaloneExe ($exeSizeMb MB)" -ForegroundColor Green
         } else {
-            Write-Warning "Failed to compile Standalone Single-File .exe with exit code $($proc.ExitCode)"
+            throw "Standalone build failed: csc.exe exited with code $($proc.ExitCode) (see compiler output above)"
         }
     } finally {
         Remove-Item $versionTxt -Force -ErrorAction SilentlyContinue
         Remove-Item $versionCs -Force -ErrorAction SilentlyContinue
+        Remove-Item $tempZipPath -Force -ErrorAction SilentlyContinue
     }
+}
+if (Test-Path $tempZipPath) {
+    Remove-Item $tempZipPath -Force -ErrorAction SilentlyContinue
 }
 
 # Sign root dev launcher if present
@@ -345,13 +358,63 @@ foreach ($bin in $binariesToVerify) {
     }
 }
 
+# Step 8: Retain Only Last 5 Release Packages & Clean Up
+Write-Host "`nStep 8: Cleaning Up Old Releases (Retaining Last 5)..." -ForegroundColor Yellow
+
+# Delete any Portable.zip files in release directory
+$existingZips = Get-ChildItem -Path $RELEASE_DIR -Filter "*Portable.zip" -File -ErrorAction SilentlyContinue
+if ($existingZips) {
+    foreach ($zipFile in $existingZips) {
+        Write-Host "   Removing Portable ZIP: $($zipFile.Name)" -ForegroundColor DarkGray
+        Remove-Item -Path $zipFile.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Collect all release versions present in $RELEASE_DIR (from folders and standalone executables)
+$allReleaseItems = Get-ChildItem -Path $RELEASE_DIR -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -match '^ApexBill-v(\d+\.\d+(\.\d+)?)'
+}
+
+$allVersions = $allReleaseItems | ForEach-Object {
+    if ($_.Name -match '^ApexBill-v(\d+\.\d+(\.\d+)?)') {
+        try { [version]$Matches[1] } catch { $null }
+    }
+} | Where-Object { $_ -ne $null } | Sort-Object -Unique -Descending
+
+$MAX_RELEASES = 5
+if ($allVersions.Count -gt $MAX_RELEASES) {
+    $versionsToKeep = $allVersions | Select-Object -First $MAX_RELEASES
+    $versionsToDelete = $allVersions | Select-Object -Skip $MAX_RELEASES
+
+    Write-Host "   Keeping last $MAX_RELEASES versions: $(($versionsToKeep | ForEach-Object { "v$_" }) -join ', ')" -ForegroundColor Green
+
+    foreach ($oldVer in $versionsToDelete) {
+        $oldVerStr = $oldVer.ToString()
+        Write-Host "   Pruning old release v$oldVerStr..." -ForegroundColor DarkYellow
+        $pattern = "^ApexBill-v$([regex]::Escape($oldVerStr))(-|$)"
+        Get-ChildItem -Path $RELEASE_DIR -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern } | ForEach-Object {
+            try {
+                if ($_.PSIsContainer) {
+                    Remove-Item -Path $_.FullName -Recurse -Force
+                } else {
+                    Remove-Item -Path $_.FullName -Force
+                }
+                Write-Host "      Deleted: $($_.Name)" -ForegroundColor DarkGray
+            } catch {
+                Write-Warning "Could not delete $($_.FullName): $_"
+            }
+        }
+    }
+} else {
+    Write-Host "   Found $($allVersions.Count) release version(s). Within retention limit of $MAX_RELEASES." -ForegroundColor Green
+}
+
 Write-Host "`n========================================================================" -ForegroundColor Cyan
 Write-Host "  ApexBill Release Packaging Complete (v$VERSION)!" -ForegroundColor Green
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host "  1. Portable Folder (with signed ApexBill.exe): $BUNDLE_DIR"
-Write-Host "  2. Standalone ZIP Archive (with cert tools):  $zipPath ($zipSizeMb MB)"
 if (Test-Path $standaloneExe) {
-    Write-Host "  3. Signed Standalone Single-File .exe:         $standaloneExe ($exeSizeMb MB)"
+    Write-Host "  2. Signed Standalone Single-File .exe:         $standaloneExe ($exeSizeMb MB)"
 }
 Write-Host "========================================================================`n" -ForegroundColor Cyan
 

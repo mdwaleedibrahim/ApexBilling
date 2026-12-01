@@ -5,6 +5,7 @@ import {
   BarChart2, DollarSign, Download, Building2
 } from 'lucide-react'
 import { api } from '../../utils/api'
+import { useDataStore } from '../../store/useDataStore'
 import { formatINR } from '../../utils/upiHelper'
 import CustomerBreakdownModal from './CustomerBreakdownModal'
 
@@ -28,12 +29,12 @@ function MetricCard({ label, revenue, count, icon: Icon, color }: any) {
 }
 
 export default function SalesDashboard() {
-  const [metrics, setMetrics] = useState<any>(null)
+  const [metrics, setMetrics] = useState<any>(() => useDataStore.getState().dashboardMetrics)
   const [period, setPeriod] = useState<Period>('month')
   const [pnlPeriod, setPnlPeriod] = useState<Period>('month')
   const [breakdown, setBreakdown] = useState(false)
-  const [topProducts, setTopProducts] = useState<any[]>([])
-  const [profiles, setProfiles] = useState<any[]>([])
+  const [topProducts, setTopProducts] = useState<any[]>(() => useDataStore.getState().topProducts || [])
+  const [profiles, setProfiles] = useState<any[]>(() => useDataStore.getState().profiles || [])
   const [selectedSellerId, setSelectedSellerId] = useState<string>('ALL')
 
   const load = async () => {
@@ -66,7 +67,7 @@ export default function SalesDashboard() {
 
   // Export CSV Report Generator
   const exportCsvReport = () => {
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const todayStr = new Date().toLocaleDateString('en-CA')
     const bizName = activeProfile?.business_name || 'All Seller Profiles (Combined)'
     
     let csv = `ApexBill Sales & Profit/Loss Report\n`

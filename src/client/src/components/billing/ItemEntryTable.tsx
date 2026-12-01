@@ -1,4 +1,4 @@
-// components/billing/ItemEntryTable.tsx — Dynamic line items with product search (display all on focus)
+﻿// components/billing/ItemEntryTable.tsx — Dynamic line items with product search (display all on focus)
 import { useRef, useState, useEffect } from 'react'
 import { Plus, Trash2, Search } from 'lucide-react'
 import { useBillingStore } from '../../store/useBillingStore'

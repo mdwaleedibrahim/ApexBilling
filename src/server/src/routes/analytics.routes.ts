@@ -1,6 +1,7 @@
 /**
  * analytics.routes.ts - Customer Analytics & Metrics
  */
+import { localDateIso, weekStartIso, monthStartIso, yearStartIso } from '../utils/dateHelper.js';
 import type { FastifyInstance } from 'fastify';
 import { getDb } from '../db/database.js';
 
@@ -40,13 +41,10 @@ export async function analyticsRoutes(app: FastifyInstance) {
       }
     }
 
-    const today = new Date().toISOString().slice(0, 10);
-    const dayOfWeek = new Date().getDay(); // 0 = Sun
-    const monday = new Date();
-    monday.setDate(monday.getDate() - ((dayOfWeek + 6) % 7));
-    const weekStart = monday.toISOString().slice(0, 10);
-    const monthStart = today.slice(0, 7) + '-01';
-    const yearStart = today.slice(0, 4) + '-01-01';
+    const today = localDateIso();
+    const weekStart = weekStartIso();
+    const monthStart = monthStartIso();
+    const yearStart = yearStartIso();
 
     // Helper for sales count and revenue
     const metricQuery = (dateCondition: string, extraParams: any[] = []) => {

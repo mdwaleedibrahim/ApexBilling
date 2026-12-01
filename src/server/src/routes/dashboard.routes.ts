@@ -1,6 +1,7 @@
 /**
  * dashboard.routes.ts - Phase 7: Sales Dashboard & Analytics with Multi-Seller PnL Filter
  */
+import { localDateIso, weekStartIso, monthStartIso, yearStartIso } from '../utils/dateHelper.js';
 import type { FastifyInstance } from 'fastify';
 import { getDb } from '../db/database.js';
 
@@ -11,13 +12,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const { seller_profile_id } = req.query;
     const isFiltered = !!(seller_profile_id && seller_profile_id !== 'ALL' && seller_profile_id !== 'undefined');
 
-    const today = new Date().toISOString().slice(0, 10);
-    const dayOfWeek = new Date().getDay(); // 0=Sun
-    const monday = new Date();
-    monday.setDate(monday.getDate() - ((dayOfWeek + 6) % 7));
-    const weekStart = monday.toISOString().slice(0, 10);
-    const monthStart = today.slice(0, 7) + '-01';
-    const yearStart = today.slice(0, 4) + '-01-01';
+    const today = localDateIso();
+    const weekStart = weekStartIso();
+    const monthStart = monthStartIso();
+    const yearStart = yearStartIso();
 
     const metricQuery = (from: string, to?: string) => {
       let sql = to
@@ -46,9 +44,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
              COALESCE(SUM(grand_total),0) as revenue,
              COUNT(*) as count
       FROM documents
-      WHERE doc_type='INVOICE' AND payment_status != 'CANCELLED'
+      WHERE doc_type='INVOICE' AND payment_status != 'CANCELLED' AND doc_date >= ?
     `;
-    const monthlyParams: any[] = [];
+    const monthlyParams: any[] = [`${last12Months[0].month}-01`];
     if (isFiltered) {
       monthlySql += ` AND seller_profile_id = ?`;
       monthlyParams.push(seller_profile_id);
@@ -148,13 +146,13 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const period = req.query.period || 'month';
     const { seller_profile_id } = req.query;
     const isFiltered = !!(seller_profile_id && seller_profile_id !== 'ALL' && seller_profile_id !== 'undefined');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateIso();
 
     const dateFilter: Record<string, string> = {
       today: `doc_date = '${today}'`,
-      week: `doc_date >= date('now', 'weekday 1', '-7 days')`,
-      month: `doc_date >= date('now', 'start of month')`,
-      year: `doc_date >= date('now', 'start of year')`,
+      week: `doc_date >= '${weekStartIso()}'`,
+      month: `doc_date >= '${monthStartIso()}'`,
+      year: `doc_date >= '${yearStartIso()}'`,
     };
     const filter = dateFilter[period] || dateFilter.month;
 
@@ -188,10 +186,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const isFiltered = !!(seller_profile_id && seller_profile_id !== 'ALL' && seller_profile_id !== 'undefined');
 
     const dateFilter: Record<string, string> = {
-      today: `d.doc_date = date('now')`,
-      week: `d.doc_date >= date('now', 'weekday 1', '-7 days')`,
-      month: `d.doc_date >= date('now', 'start of month')`,
-      year: `d.doc_date >= date('now', 'start of year')`,
+      today: `d.doc_date = '${localDateIso()}'`,
+      week: `d.doc_date >= '${weekStartIso()}'`,
+      month: `d.doc_date >= '${monthStartIso()}'`,
+      year: `d.doc_date >= '${yearStartIso()}'`,
     };
     const filter = dateFilter[period] || dateFilter.month;
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import {
   LayoutDashboard, Receipt, Users, Package,
-  Settings, ChevronRight, Zap, Menu, X, Clock, BarChart3
+  Settings, ChevronRight, Zap, Menu, X, Clock, BarChart3, Lock
 } from 'lucide-react'
 import SalesDashboard from './components/dashboard/SalesDashboard'
 import BillingWorkspace from './components/billing/BillingWorkspace'
@@ -13,6 +13,8 @@ import SellerSettingsModal from './components/settings/SellerSettingsModal'
 import { useDialogStore } from './store/useDialogStore'
 import { useDataStore } from './store/useDataStore'
 import { WhatsAppShareModal } from './utils/whatsappHelper'
+import LockScreen from './components/auth/LockScreen'
+import { api } from './utils/api'
 
 function CustomDialog() {
   const { isOpen, title, message, isConfirm, isPrompt, promptPlaceholder, close } = useDialogStore()
@@ -105,7 +107,7 @@ function TopHeaderClock() {
   )
 }
 
-export default function App() {
+function AppShell({ pinSet }: { pinSet: boolean }) {
   const [tab, setTab] = useState<Tab>(() => {
     const params = new URLSearchParams(window.location.search)
     const t = params.get('tab')
@@ -196,8 +198,20 @@ export default function App() {
           ))}
         </nav>
 
-        {/* Settings pinned at bottom */}
-        <div className="p-2 border-t border-white/5">
+        {/* Lock & Settings pinned at bottom */}
+        <div className="p-2 border-t border-white/5 space-y-0.5">
+          {pinSet && (
+            <button
+              onClick={async () => { try { await api.auth.logout() } catch {} ; window.location.reload() }}
+              className={`nav-item w-full ${!sidebarOpen ? 'justify-center !px-0' : ''}`}
+              title={!sidebarOpen ? 'Lock ApexBill' : 'Lock ApexBill'}
+            >
+              <Lock size={18} className="flex-shrink-0" />
+              <span className={`truncate transition-all duration-200 ${sidebarOpen ? 'opacity-100 max-w-xs ml-2' : 'opacity-0 max-w-0 ml-0'}`}>
+                Lock App
+              </span>
+            </button>
+          )}
           <button
             onClick={() => setSettings(true)}
             className={`nav-item w-full ${settingsOpen ? 'active' : ''} ${!sidebarOpen ? 'justify-center !px-0' : ''}`}
@@ -259,4 +273,37 @@ export default function App() {
       <WhatsAppShareModal />
     </div>
   )
+}
+
+type Gate = { state: 'checking' | 'locked' | 'open'; pinSet: boolean; deviceId: string | null }
+
+/** Shows the lock screen while a PIN is set and this session has not logged in. Data is only loaded after unlocking. */
+export default function App() {
+  const [gate, setGate] = useState<Gate>({ state: 'checking', pinSet: false, deviceId: null })
+
+  const check = async () => {
+    try {
+      const s = await api.auth.status()
+      setGate({ state: s.authenticated ? 'open' : 'locked', pinSet: s.pinSet, deviceId: s.deviceId })
+    } catch {
+      // Server not reachable: show the app; its own calls will report the connection problem
+      setGate(g => ({ ...g, state: 'open' }))
+    }
+  }
+
+  useEffect(() => {
+    check()
+    const onLocked = () => window.location.reload()
+    const onPinChanged = () => { check() }
+    window.addEventListener('apexbill-locked', onLocked)
+    window.addEventListener('apexbill-pin-changed', onPinChanged)
+    return () => {
+      window.removeEventListener('apexbill-locked', onLocked)
+      window.removeEventListener('apexbill-pin-changed', onPinChanged)
+    }
+  }, [])
+
+  if (gate.state === 'checking') return <div className="h-screen bg-gray-950" />
+  if (gate.state === 'locked') return <LockScreen deviceId={gate.deviceId} onUnlocked={() => { window.location.reload() }} />
+  return <AppShell pinSet={gate.pinSet} />
 }

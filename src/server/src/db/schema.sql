@@ -153,7 +153,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_date ON documents(doc_date, doc_type);
 CREATE TABLE IF NOT EXISTS document_items (
     id TEXT PRIMARY KEY,
     document_id TEXT REFERENCES documents(id) ON DELETE CASCADE,
-    product_id TEXT REFERENCES products(id),
+    product_id TEXT REFERENCES products(id) ON DELETE SET NULL,
     sku TEXT,
     product_name TEXT NOT NULL,
     hsn_sac TEXT,
@@ -196,3 +196,9 @@ INSERT OR IGNORE INTO pos_memory_slots (slot_id, slot_label, cart_state) VALUES
     (3, 'Slot 3', '{"items":[],"customer":null,"discountPct":0,"paymentMode":"CASH"}'),
     (4, 'Slot 4', '{"items":[],"customer":null,"discountPct":0,"paymentMode":"CASH"}'),
     (5, 'Slot 5', '{"items":[],"customer":null,"discountPct":0,"paymentMode":"CASH"}');
+
+-- Small key/value store (PIN hash, device id, used unlock nonces). Not included in JSON backups.
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
+);

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { FileText, X } from 'lucide-react'
 import A4InvoiceTemplate from './A4InvoiceTemplate'
 import { checkFitsInA5, setPrintPageSize } from '../../utils/printHelper'
+import { measureFitsInA5 } from '../../utils/measureFit'
 
 // Scale range from 0.5 to 1.5 with 0.05 increments
 const SCALES = [
@@ -45,7 +46,15 @@ export default function InvoicePreviewModal({
   const [fontScale, setFontScale] = useState<number>(readScale)
   const [pageSizeOverride, setPageSizeOverride] = useState<'auto' | 'A4' | 'A5'>(defaultPageSize)
 
-  const autoSize = checkFitsInA5(doc, fontScale) ? 'A5' : 'A4'
+  // Quick estimate first, then replaced by a real measurement of the laid-out invoice
+  const [measuredFit, setMeasuredFit] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    setMeasuredFit(null)
+    measureFitsInA5(doc, profile, fontScale).then(f => { if (!cancelled) setMeasuredFit(f) })
+    return () => { cancelled = true }
+  }, [doc, profile, fontScale])
+  const autoSize = (measuredFit ?? checkFitsInA5(doc, fontScale)) ? 'A5' : 'A4'
   const effectivePageSize = pageSizeOverride === 'auto' ? autoSize : pageSizeOverride
 
   useEffect(() => {

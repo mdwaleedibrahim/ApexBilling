@@ -7,7 +7,7 @@ import { normalizePhone } from '../../utils/phoneHelper'
 import { useDialogStore } from '../../store/useDialogStore'
 import { useDataStore } from '../../store/useDataStore'
 import A4InvoiceTemplate from '../print/A4InvoiceTemplate'
-import { checkFitsInA5 } from '../../utils/printHelper'
+import { measureFitsInA5 } from '../../utils/measureFit'
 import { sendPaymentReminderViaWhatsApp } from '../../utils/whatsappHelper'
 
 const EMPTY = { phone: '', name: '', email: '', gstin: '', billing_address: '', state_code: '36' }
@@ -34,6 +34,7 @@ export default function CustomerDirectory({ onViewAnalytics }: { onViewAnalytics
   const [gstinToast, setGstinToast] = useState<{ type: 'success' | 'warn' | 'error'; msg: string; link?: string } | null>(null)
   const [profile, setProfile] = useState<any>(null)
   const [reminderDoc, setReminderDoc] = useState<any>(null)
+  const [reminderA5, setReminderA5] = useState(false)   // measured paper size of the hidden reminder render
   const hiddenPdfRef = useRef<HTMLDivElement>(null)
 
   const load = async () => {
@@ -99,6 +100,7 @@ export default function CustomerDirectory({ onViewAnalytics }: { onViewAnalytics
             prof = p?.profile ? { ...p.profile, upiAccounts: p.upiAccounts || [] } : null
             setProfile(prof)
           }
+          setReminderA5(await measureFitsInA5(fullDoc, prof))
           setReminderDoc(fullDoc)
           await new Promise(r => setTimeout(r, 120))
           return hiddenPdfRef.current
@@ -419,9 +421,9 @@ export default function CustomerDirectory({ onViewAnalytics }: { onViewAnalytics
 
       {/* Hidden target for generating PDF when sending reminder from customer directory */}
       {reminderDoc && (
-        <div style={{ position: 'fixed', left: '-9999px', top: 0, width: checkFitsInA5(reminderDoc) ? '148mm' : '210mm', opacity: 0, pointerEvents: 'none' }}>
+        <div style={{ position: 'fixed', left: '-9999px', top: 0, width: reminderA5 ? '148mm' : '210mm', opacity: 0, pointerEvents: 'none' }}>
           <div ref={hiddenPdfRef}>
-            <A4InvoiceTemplate doc={reminderDoc} profile={profile} qrMode="balance" />
+            <A4InvoiceTemplate doc={reminderDoc} profile={profile} qrMode="balance" pageSize={reminderA5 ? 'A5' : 'A4'} />
           </div>
         </div>
       )}

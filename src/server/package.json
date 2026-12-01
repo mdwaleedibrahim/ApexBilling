@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --experimental-sqlite --import tsx/esm src/index.ts",
     "build": "tsc && node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.copyFileSync('src/db/schema.sql','dist/db/schema.sql');console.log('[Build] Copied schema.sql -> dist/db/schema.sql')\"",
-    "start": "node --experimental-sqlite dist/index.js"
+    "start": "node --experimental-sqlite dist/index.js",
+    "test": "node --experimental-sqlite --no-warnings --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",
@@ -17,5 +18,8 @@
     "tsx": "^4.15.6",
     "typescript": "^5.4.5"
   },
-  "allowScripts": {}
+  "allowScripts": {},
+  "engines": {
+    "node": ">=22.5.0"
+  }
 }

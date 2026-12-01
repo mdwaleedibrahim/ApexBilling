@@ -1,4 +1,4 @@
-// components/billing/SellerProfileSelector.tsx — Top bar Seller Profile dropdown & switcher
+﻿// components/billing/SellerProfileSelector.tsx — Top bar Seller Profile dropdown & switcher
 import { useState, useRef, useEffect } from 'react'
 import { Building2, ChevronDown, Check, Star } from 'lucide-react'
 import { useBillingStore } from '../../store/useBillingStore'

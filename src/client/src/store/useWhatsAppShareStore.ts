@@ -19,6 +19,7 @@ export interface WhatsAppShareState {
   isAutoSharingStep2: boolean
   autoShareAttempted: boolean
   autoShareSuccess: boolean
+  autoError: string | null
   balanceDue?: number
   upiLink?: string | null
   upiId?: string | null
@@ -50,7 +51,7 @@ export interface WhatsAppShareState {
   setIsGeneratingPdf: (isGenerating: boolean) => void
   setIsGeneratingQr: (isGenerating: boolean) => void
   setIsAutoSharingStep2: (isSharing: boolean) => void
-  setAutoShareResult: (attempted: boolean, success: boolean) => void
+  setAutoShareResult: (attempted: boolean, success: boolean, error?: string | null) => void
   setStep1Completed: (completed: boolean) => void
   setStep2Completed: (completed: boolean) => void
   close: () => void
@@ -75,6 +76,7 @@ export const useWhatsAppShareStore = create<WhatsAppShareState>((set) => ({
   isAutoSharingStep2: false,
   autoShareAttempted: false,
   autoShareSuccess: false,
+  autoError: null,
   balanceDue: 0,
   upiLink: null,
   upiId: null,
@@ -99,6 +101,7 @@ export const useWhatsAppShareStore = create<WhatsAppShareState>((set) => ({
     isAutoSharingStep2: false,
     autoShareAttempted: false,
     autoShareSuccess: false,
+    autoError: null,
     balanceDue: payload.balanceDue ?? 0,
     upiLink: payload.upiLink || null,
     upiId: payload.upiId || null,
@@ -111,7 +114,7 @@ export const useWhatsAppShareStore = create<WhatsAppShareState>((set) => ({
   setIsGeneratingPdf: (isGenerating) => set({ isGeneratingPdf: isGenerating }),
   setIsGeneratingQr: (isGenerating) => set({ isGeneratingQr: isGenerating }),
   setIsAutoSharingStep2: (isSharing) => set({ isAutoSharingStep2: isSharing }),
-  setAutoShareResult: (attempted, success) => set({ autoShareAttempted: attempted, autoShareSuccess: success }),
+  setAutoShareResult: (attempted, success, error = null) => set({ autoShareAttempted: attempted, autoShareSuccess: success, autoError: error }),
   setStep1Completed: (completed) => set({ step1Completed: completed }),
   setStep2Completed: (completed) => set({ step2Completed: completed }),
   close: () => set({
@@ -128,6 +131,7 @@ export const useWhatsAppShareStore = create<WhatsAppShareState>((set) => ({
     isAutoSharingStep2: false,
     autoShareAttempted: false,
     autoShareSuccess: false,
+    autoError: null,
     balanceDue: 0,
     upiLink: null,
     upiId: null,

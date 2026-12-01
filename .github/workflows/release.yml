@@ -18,15 +18,23 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install Root Dependencies
         run: npm ci || npm install
 
       - name: Install Client & Server Dependencies
+        shell: bash
         run: |
-          cd client && npm ci || npm install
-          cd ../server && npm ci || npm install
+          (cd src/client && (npm ci || npm install))
+          (cd src/server && (npm ci || npm install))
+
+      - name: Type-check and run tests
+        shell: bash
+        run: |
+          (cd src/server && npx tsc --noEmit)
+          (cd src/client && npx tsc --noEmit)
+          (cd src/server && npm test --if-present)
 
       - name: Package Portable Release
         run: powershell -ExecutionPolicy Bypass -File ./scripts/package-release.ps1

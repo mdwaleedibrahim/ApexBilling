@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+﻿import { useEffect, useState, useRef, useCallback } from 'react'
 import { CheckCircle, Eye, X, Printer } from 'lucide-react'
 import CustomerSelector from './CustomerSelector'
 import ItemEntryTable from './ItemEntryTable'

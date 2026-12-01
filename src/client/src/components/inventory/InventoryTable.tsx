@@ -63,7 +63,7 @@ export default function InventoryTable() {
   const handleExportCsv = () => {
     const link = document.createElement('a')
     link.href = api.inventory.exportCsvUrl()
-    link.setAttribute('download', `inventory-export-${new Date().toISOString().slice(0, 10)}.csv`)
+    link.setAttribute('download', `inventory-export-${new Date().toLocaleDateString('en-CA')}.csv`)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)

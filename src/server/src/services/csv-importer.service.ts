@@ -26,31 +26,44 @@ export interface ImportResult {
 }
 
 /**
- * Parses a single CSV line according to RFC 4180 rules, handling quotes, commas within quotes, and escaped quotes.
+ * Parses CSV text into records per RFC 4180: quoted fields may contain commas, escaped quotes ("")
+ * and line breaks. Blank lines are skipped. `line` is the 1-based line where each record starts.
  */
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
+function parseCsvRecords(text: string): Array<{ cols: string[]; line: number }> {
+  const records: Array<{ cols: string[]; line: number }> = [];
+  const src = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  let cols: string[] = [];
   let current = '';
   let inQuotes = false;
+  let line = 1;
+  let recordLine = 1;
 
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i++; // skip escaped quote
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (char === ',' && !inQuotes) {
-      result.push(current.trim());
+  const endRecord = () => {
+    cols.push(current.trim());
+    current = '';
+    if (!(cols.length === 1 && cols[0] === '')) records.push({ cols, line: recordLine });
+    cols = [];
+  };
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '"') {
+      if (inQuotes && src[i + 1] === '"') { current += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === ',' && !inQuotes) {
+      cols.push(current.trim());
       current = '';
+    } else if (ch === '\n' && !inQuotes) {
+      endRecord();
+      line++;
+      recordLine = line;
     } else {
-      current += char;
+      if (ch === '\n') line++;
+      current += ch;
     }
   }
-  result.push(current.trim());
-  return result;
+  if (current !== '' || cols.length > 0) endRecord();
+  return records;
 }
 
 /**
@@ -76,17 +89,17 @@ function normalizeHeader(raw: string): string {
  * SKU, Name, HSN/SAC, Unit, Purchase Price, Selling Price, MRP, GST %, Stock Qty
  */
 export function parseCsvText(csvText: string): { rows: CsvProductRow[]; errors: Array<{ row: number; message: string }> } {
-  const lines = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim().length > 0);
-  if (lines.length < 2) return { rows: [], errors: [{ row: 0, message: 'CSV must have a header row and at least one data row.' }] };
+  const records = parseCsvRecords(csvText);
+  if (records.length < 2) return { rows: [], errors: [{ row: 0, message: 'CSV must have a header row and at least one data row.' }] };
 
-  const rawHeaders = parseCsvLine(lines[0]);
+  const rawHeaders = records[0].cols;
   const headers = rawHeaders.map(normalizeHeader);
   const rows: CsvProductRow[] = [];
   const errors: Array<{ row: number; message: string }> = [];
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = parseCsvLine(lines[i]);
-    if (cols.length === 0 || (cols.length === 1 && cols[0] === '')) continue;
+  for (let r = 1; r < records.length; r++) {
+    const cols = records[r].cols;
+    const i = records[r].line - 1; // messages below print i + 1 = the real line number in the file
 
     const obj: Record<string, string> = {};
     headers.forEach((h, idx) => { obj[h] = cols[idx] !== undefined ? cols[idx] : ''; });

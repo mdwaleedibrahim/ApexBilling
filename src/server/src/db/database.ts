@@ -38,6 +38,43 @@ if (!fs.existsSync(DB_PATH)) {
 let _db: DatabaseSync | null = null
 let _inTransaction = false
 
+/**
+ * Older databases have document_items.product_id REFERENCES products(id) with no ON DELETE rule, which makes
+ * deleting any product that was ever sold fail. SQLite cannot change a foreign key in place, so the table is
+ * rebuilt once with ON DELETE SET NULL (bill lines keep their name/SKU/prices; only the link is cleared).
+ */
+export function migrateDocumentItemsProductFk(db: DatabaseSync): void {
+  const fks = db.prepare(`PRAGMA foreign_key_list(document_items)`).all() as any[]
+  const fk = fks.find(f => f.from === 'product_id')
+  if (!fk || String(fk.on_delete).toUpperCase() === 'SET NULL') return
+
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='document_items'`).get() as any
+  const oldSql: string = row?.sql || ''
+  const newSql = oldSql
+    .replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?document_items"?/i, 'CREATE TABLE document_items_new')
+    .replace(/product_id\s+TEXT\s+REFERENCES\s+products\s*\(\s*id\s*\)(\s+ON\s+DELETE\s+\w+(\s+\w+)?)?/i, 'product_id TEXT REFERENCES products(id) ON DELETE SET NULL')
+  if (!/ON DELETE SET NULL/i.test(newSql) || !/document_items_new/.test(newSql)) {
+    throw new Error('could not rewrite document_items definition')
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF')   // must be switched off outside a transaction
+  try {
+    db.exec('BEGIN')
+    db.exec('DROP TABLE IF EXISTS document_items_new')
+    db.exec(newSql)
+    db.exec('INSERT INTO document_items_new SELECT * FROM document_items')
+    db.exec('DROP TABLE document_items')
+    db.exec('ALTER TABLE document_items_new RENAME TO document_items')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_document_items_doc_id ON document_items(document_id)')
+    db.exec('COMMIT')
+  } catch (e) {
+    try { db.exec('ROLLBACK') } catch {}
+    throw e
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON')
+  }
+}
+
 export function getDb(): DatabaseSync {
   if (!_db) {
     _db = new DatabaseSync(DB_PATH)
@@ -98,6 +135,7 @@ export function getDb(): DatabaseSync {
     try { _db.exec('CREATE INDEX IF NOT EXISTS idx_document_items_doc_id ON document_items(document_id)') } catch {}
     try { _db.exec('CREATE INDEX IF NOT EXISTS idx_documents_customer_phone ON documents(customer_phone)') } catch {}
     try { _db.exec('CREATE INDEX IF NOT EXISTS idx_documents_analytics ON documents(doc_type, payment_status, doc_date)') } catch {}
+    try { migrateDocumentItemsProductFk(_db) } catch (e) { console.error('[DB] document_items FK migration failed:', e) }
 
     // Multi-Seller GST Profiles & Bank Accounts migration
     try {
@@ -259,6 +297,13 @@ export function getDb(): DatabaseSync {
     console.log(`[DB] SQLite connected → ${DB_PATH}`)
   }
   return _db
+}
+
+export function closeDb(): void {
+  if (_db) {
+    try { _db.close() } catch {}
+    _db = null
+  }
 }
 
 /**
