@@ -6,15 +6,27 @@ const rootDir = path.resolve(__dirname, '..');
 
 const rootPkgPath = path.join(rootDir, 'package.json');
 
-function bumpMinorVersion(versionStr) {
+function resolveNextVersion(versionStr, arg) {
   const parts = versionStr.split('.');
-  if (parts.length >= 2) {
-    const major = parseInt(parts[0], 10) || 1;
-    const minor = parseInt(parts[1], 10) + 1;
-    const patch = parts.length > 2 ? (parseInt(parts[2], 10) || 0) : 0;
-    return `${major}.${minor}.${patch}`;
+  const major = parseInt(parts[0], 10) || 1;
+  const minor = parts.length > 1 ? (parseInt(parts[1], 10) || 0) : 0;
+  const patch = parts.length > 2 ? (parseInt(parts[2], 10) || 0) : 0;
+
+  if (!arg || arg === '--minor' || arg === 'minor') {
+    return `${major}.${minor + 1}.${patch}`;
   }
-  return versionStr;
+  if (arg === '--major' || arg === 'major') {
+    return `${major + 1}.0.0`;
+  }
+  if (arg === '--patch' || arg === 'patch') {
+    return `${major}.${minor}.${patch + 1}`;
+  }
+  const explicitMatch = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(arg.trim());
+  if (explicitMatch) {
+    return `${explicitMatch[1]}.${explicitMatch[2]}.${explicitMatch[3] ?? '0'}`;
+  }
+  console.error(`[Error] Unsupported version argument: ${arg}`);
+  process.exit(1);
 }
 
 if (!fs.existsSync(rootPkgPath)) {
@@ -22,10 +34,11 @@ if (!fs.existsSync(rootPkgPath)) {
   process.exit(1);
 }
 
+const versionArg = process.argv[2] || '';
 const rootPkgContent = fs.readFileSync(rootPkgPath, 'utf8');
 const rootPkgJson = JSON.parse(rootPkgContent);
 const oldVer = rootPkgJson.version || '1.0.0';
-const newVersion = bumpMinorVersion(oldVer);
+const newVersion = resolveNextVersion(oldVer, versionArg);
 rootPkgJson.version = newVersion;
 fs.writeFileSync(rootPkgPath, JSON.stringify(rootPkgJson, null, 2) + '\n', 'utf8');
 console.log(`[Version Bump] package.json: ${oldVer} -> ${newVersion}`);
@@ -113,4 +126,4 @@ ${gitCommits || '  * Incremented minor version & compiled release package.'}
 fs.writeFileSync(changelogPath, header + newEntry + previousEntries, 'utf8');
 console.log(`[Changelog] Updated ${path.relative(rootDir, changelogPath)} for v${newVersion}`);
 
-console.log(`\nSuccessfully bumped minor version to v${newVersion}\n`);
+console.log(`\nSuccessfully bumped version to v${newVersion}\n`);

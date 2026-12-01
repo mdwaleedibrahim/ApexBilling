@@ -1,4 +1,10 @@
 # scripts/package-release.ps1 — Build plug-and-play portable Windows release
+param(
+    [string]$Version = "",
+    [ValidateSet("minor", "major", "patch", "none")]
+    [string]$Bump = "minor"
+)
+
 $ErrorActionPreference = "Stop"
 
 $ROOT_DIR = (Get-Item "$PSScriptRoot\..").FullName
@@ -23,10 +29,15 @@ if ($nodeExePath) {
 # 2. Bump version, generate changelog, then build
 Set-Location $ROOT_DIR
 Write-Host "Step 1: Bumping Version & Generating Changelog..." -ForegroundColor Yellow
-if ($nodeExePath) {
-    & "$nodeExePath" ./scripts/bump-version.js
+$bumpArg = if ($Version) { $Version } elseif ($Bump -ne "none") { "--$Bump" } else { $null }
+if ($bumpArg) {
+    if ($nodeExePath) {
+        & "$nodeExePath" ./scripts/bump-version.js $bumpArg
+    } else {
+        node ./scripts/bump-version.js $bumpArg
+    }
 } else {
-    node ./scripts/bump-version.js
+    Write-Host "   Skipping version bump (-Bump none)." -ForegroundColor DarkGray
 }
 
 Write-Host "Step 2: Compiling Frontend and Backend..." -ForegroundColor Yellow

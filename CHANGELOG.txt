@@ -3,6 +3,15 @@
 ========================================================================
 
 ========================================================================
+ApexBill Release v3.0.0 - 2026-12-01 18:35:12
+========================================================================
+Changes & Commits in this Build:
+  * fix(settings): always show App PIN card in Admin tab when PIN status fails (62a7a7b)
+  * chore: ignore and stop tracking built client in src/server/public (975dc20)
+  * feat: apply security/PDF/WhatsApp patch, keep dark UI, fix Windows tests and speed up WhatsApp (e3622cc)
+  * feat(print): auto-detect A5 vs A4 paper size, use full page width, and configure VS Code CSS linting (0996273)
+
+========================================================================
 ApexBill Release v2.24.0 - 2026-11-08 15:05:30
 ========================================================================
 Changes & Commits in this Build:
