@@ -7,6 +7,7 @@ type Mode = 'idle' | 'set' | 'change' | 'remove'
 
 export default function PinSection() {
   const [pinSet, setPinSet] = useState<boolean | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('idle')
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -14,7 +15,12 @@ export default function PinSection() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const refresh = () => api.auth.status().then(s => setPinSet(s.pinSet)).catch(() => {})
+  const refresh = () => {
+    setLoadErr(null)
+    api.auth.status()
+      .then(s => setPinSet(!!s.pinSet))
+      .catch((e: any) => setLoadErr(e?.message || 'Restart ApexBill server to enable App PIN.'))
+  }
   useEffect(() => { refresh() }, [])
 
   const reset = () => { setMode('idle'); setCurrent(''); setNext(''); setConfirm('') }
@@ -38,19 +44,25 @@ export default function PinSection() {
     } finally { setBusy(false) }
   }
 
-  if (pinSet === null) return null
-
   return (
     <div className="glass-card p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Lock size={18} className="text-brand-500" />
+          <Lock size={18} className="text-brand-400" />
           <div>
             <p className="text-sm font-bold text-gray-100">App PIN</p>
-            <p className="text-xs text-gray-400">{pinSet ? 'A 4-digit PIN is required to open ApexBill.' : 'No PIN set. Anyone using this computer can open ApexBill.'}</p>
+            <p className="text-xs text-gray-400">
+              {loadErr
+                ? `Unavailable (${loadErr})`
+                : pinSet === null
+                  ? 'Checking PIN status…'
+                  : pinSet
+                    ? 'A 4-digit PIN is required to open ApexBill.'
+                    : 'No PIN set. Anyone using this computer can open ApexBill.'}
+            </p>
           </div>
         </div>
-        {mode === 'idle' && (
+        {pinSet !== null && !loadErr && mode === 'idle' && (
           <div className="flex gap-2 flex-shrink-0">
             {!pinSet && <button type="button" className="btn-primary" onClick={() => { setMsg(null); setMode('set') }}>Set PIN</button>}
             {pinSet && <>
