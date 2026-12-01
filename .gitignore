@@ -6,7 +6,7 @@ node_modules/
 # Build outputs
 dist/
 build/
-server/public/
+src/server/public/
 release/
 
 # Environment files
